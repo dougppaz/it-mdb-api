@@ -1,5 +1,6 @@
 from fastapi import APIRouter, HTTPException, Query
 
+from it_mdb_api.metrics import record_cache_lookup
 from it_mdb_api.schemas import MovieV1, SearchItemV1, TVShowV1
 from it_mdb_api.services.cache import CacheService
 from it_mdb_api.services.queue import QueueService
@@ -18,6 +19,20 @@ def _handle_cached_data(cached_data):
             raise HTTPException(status_code=404, detail="Not found")
         return cached_data
     return None
+
+
+async def _lookup_cached(cache_service, resource_key):
+    """Return the cacheable payload and record the cache outcome for the resource type."""
+    resource_type = resource_key.split(":", 1)[0]
+    cached_data = await cache_service.get(resource_key)
+    if cached_data is None:
+        record_cache_lookup(resource_type, "miss")
+        return None
+    if isinstance(cached_data, dict) and cached_data.get("error") == "Not found":
+        record_cache_lookup(resource_type, "not_found")
+    else:
+        record_cache_lookup(resource_type, "hit")
+    return _handle_cached_data(cached_data)
 
 
 @router.get(
@@ -41,8 +56,7 @@ async def get_imdb_movie(
     queue_service = QueueService()
 
     # 1. Check cache
-    cached_data = await cache_service.get(resource_key)
-    res = _handle_cached_data(cached_data)
+    res = await _lookup_cached(cache_service, resource_key)
     if res is not None:
         return res
 
@@ -63,14 +77,12 @@ async def get_imdb_movie(
 
         notified = await queue_service.wait_for_readiness(resource_key, timeout=timeout)
         if not notified:
-            cached_data = await cache_service.get(resource_key)
-            res = _handle_cached_data(cached_data)
+            res = await _lookup_cached(cache_service, resource_key)
             if res is not None:
                 return res
             raise HTTPException(status_code=504, detail="Gateway Timeout")
 
-        cached_data = await cache_service.get(resource_key)
-        res = _handle_cached_data(cached_data)
+        res = await _lookup_cached(cache_service, resource_key)
         if res is not None:
             return res
 
@@ -101,8 +113,7 @@ async def get_tmdb_movie(
     queue_service = QueueService()
 
     # 1. Check cache
-    cached_data = await cache_service.get(resource_key)
-    res = _handle_cached_data(cached_data)
+    res = await _lookup_cached(cache_service, resource_key)
     if res is not None:
         return res
 
@@ -123,14 +134,12 @@ async def get_tmdb_movie(
 
         notified = await queue_service.wait_for_readiness(resource_key, timeout=timeout)
         if not notified:
-            cached_data = await cache_service.get(resource_key)
-            res = _handle_cached_data(cached_data)
+            res = await _lookup_cached(cache_service, resource_key)
             if res is not None:
                 return res
             raise HTTPException(status_code=504, detail="Gateway Timeout")
 
-        cached_data = await cache_service.get(resource_key)
-        res = _handle_cached_data(cached_data)
+        res = await _lookup_cached(cache_service, resource_key)
         if res is not None:
             return res
 
@@ -160,8 +169,7 @@ async def get_imdb_tvshow(
     cache_service = CacheService()
     queue_service = QueueService()
 
-    cached_data = await cache_service.get(resource_key)
-    res = _handle_cached_data(cached_data)
+    res = await _lookup_cached(cache_service, resource_key)
     if res is not None:
         return res
 
@@ -182,14 +190,12 @@ async def get_imdb_tvshow(
 
         notified = await queue_service.wait_for_readiness(resource_key, timeout=timeout)
         if not notified:
-            cached_data = await cache_service.get(resource_key)
-            res = _handle_cached_data(cached_data)
+            res = await _lookup_cached(cache_service, resource_key)
             if res is not None:
                 return res
             raise HTTPException(status_code=504, detail="Gateway Timeout")
 
-        cached_data = await cache_service.get(resource_key)
-        res = _handle_cached_data(cached_data)
+        res = await _lookup_cached(cache_service, resource_key)
         if res is not None:
             return res
 
@@ -219,8 +225,7 @@ async def get_tmdb_tvshow(
     cache_service = CacheService()
     queue_service = QueueService()
 
-    cached_data = await cache_service.get(resource_key)
-    res = _handle_cached_data(cached_data)
+    res = await _lookup_cached(cache_service, resource_key)
     if res is not None:
         return res
 
@@ -241,14 +246,12 @@ async def get_tmdb_tvshow(
 
         notified = await queue_service.wait_for_readiness(resource_key, timeout=timeout)
         if not notified:
-            cached_data = await cache_service.get(resource_key)
-            res = _handle_cached_data(cached_data)
+            res = await _lookup_cached(cache_service, resource_key)
             if res is not None:
                 return res
             raise HTTPException(status_code=504, detail="Gateway Timeout")
 
-        cached_data = await cache_service.get(resource_key)
-        res = _handle_cached_data(cached_data)
+        res = await _lookup_cached(cache_service, resource_key)
         if res is not None:
             return res
 
@@ -279,8 +282,7 @@ async def search_endpoint(
     queue_service = QueueService()
 
     # 1. Check cache
-    cached_data = await cache_service.get(resource_key)
-    res = _handle_cached_data(cached_data)
+    res = await _lookup_cached(cache_service, resource_key)
     if res is not None:
         return res
 
@@ -302,14 +304,12 @@ async def search_endpoint(
 
         notified = await queue_service.wait_for_readiness(resource_key, timeout=timeout)
         if not notified:
-            cached_data = await cache_service.get(resource_key)
-            res = _handle_cached_data(cached_data)
+            res = await _lookup_cached(cache_service, resource_key)
             if res is not None:
                 return res
             raise HTTPException(status_code=504, detail="Gateway Timeout")
 
-        cached_data = await cache_service.get(resource_key)
-        res = _handle_cached_data(cached_data)
+        res = await _lookup_cached(cache_service, resource_key)
         if res is not None:
             return res
 

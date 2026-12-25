@@ -7,7 +7,7 @@ instrumentation never changes an HTTP response or a worker task outcome.
 import logging
 from contextlib import contextmanager
 
-from prometheus_client import Counter, Gauge, Histogram
+from prometheus_client import Counter, Gauge, Histogram, start_http_server
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +44,22 @@ queue_depth = Gauge(
     "Tasks pending in a worker queue.",
     labelnames=("queue",),
 )
+
+
+upstream_requests_total = Counter(
+    "upstream_requests_total",
+    "Upstream API calls by operation and outcome.",
+    labelnames=("operation", "outcome"),
+)
+
+upstream_request_duration_seconds = Histogram(
+    "upstream_request_duration_seconds",
+    "Seconds an upstream API call took.",
+    labelnames=("operation",),
+    buckets=(0.1, 0.25, 0.5, 1, 2.5, 5, 10),
+)
+
+_worker_metrics_enabled = False
 
 
 @contextmanager
@@ -90,3 +106,32 @@ async def refresh_queue_depth(client=None):
     finally:
         if owned_client:
             await client.aclose()
+
+
+def enable_worker_metrics(port):
+    global _worker_metrics_enabled
+    _worker_metrics_enabled = port is not None
+
+
+def worker_metrics_enabled():
+    return _worker_metrics_enabled
+
+
+def record_upstream_call(operation, outcome, seconds):
+    if not _worker_metrics_enabled:
+        return
+    with _recording("upstream call"):
+        upstream_requests_total.labels(operation=operation, outcome=outcome).inc()
+        upstream_request_duration_seconds.labels(operation=operation).observe(seconds)
+
+
+def start_worker_metrics_server(port):
+    """Start the exposition server, returning the bound port or None when it cannot bind."""
+    try:
+        server, _thread = start_http_server(port)
+    except OSError:
+        logger.exception("Could not bind the worker metrics port %s", port)
+        return None
+    bound_port = server.server_address[1]
+    logger.info("Worker metrics server listening on port %s", bound_port)
+    return bound_port

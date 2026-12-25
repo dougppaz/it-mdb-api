@@ -2,12 +2,23 @@ import asyncio
 import json
 import logging
 
+from it_mdb_api.metrics import enable_worker_metrics, start_worker_metrics_server
 from it_mdb_api.services.cache import CacheService
 from it_mdb_api.services.queue import QueueService, get_queue_redis_client
 from it_mdb_api.services.upstream import UpstreamClient
+from it_mdb_api.settings import settings
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("it-mdb-worker")
+
+
+def start_metrics_from_settings() -> int | None:
+    """Start the worker metrics listener when a port is configured, else stay silent."""
+    port = settings.metrics.worker_metrics_port
+    if port is None:
+        return None
+    enable_worker_metrics(port)
+    return start_worker_metrics_server(port)
 
 
 class Worker:
@@ -145,6 +156,8 @@ async def main():
         default=["tasks:movies", "tasks:tvshows", "tasks:search"],
     )
     args = parser.parse_args()
+
+    start_metrics_from_settings()
 
     worker = Worker(queue_name=args.queues)
     try:

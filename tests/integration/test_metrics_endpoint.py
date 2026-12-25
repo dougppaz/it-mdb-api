@@ -89,12 +89,20 @@ async def test_request_and_response_sizes_recorded():
     transport = ASGITransport(app=app)
     before_request = sample("http_request_size_bytes_sum", handler="/health")
     before_response = sample("http_response_size_bytes_sum", handler="/health")
+    before_request_count = sample("http_request_size_bytes_count", handler="/health")
+    before_response_count = sample("http_response_size_bytes_count", handler="/health")
 
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
         await ac.get("/health")
 
-    assert sample("http_request_size_bytes_count", handler="/health") >= 1
-    assert sample("http_response_size_bytes_count", handler="/health") >= 1
+    assert (
+        sample("http_request_size_bytes_count", handler="/health")
+        == before_request_count + 1
+    )
+    assert (
+        sample("http_response_size_bytes_count", handler="/health")
+        == before_response_count + 1
+    )
     assert sample("http_request_size_bytes_sum", handler="/health") >= before_request
     assert sample("http_response_size_bytes_sum", handler="/health") > before_response
 

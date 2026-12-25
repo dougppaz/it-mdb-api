@@ -37,6 +37,7 @@ A cached, multi-language REST API for retrieving movie and TV show titles from I
 | `QUEUE_REDIS_URL` | Redis connection string for queue/background tasks | `redis://localhost:6379/1` |
 | `USE_FAKE_REDIS` | Use in-memory `fakeredis` instead of real Redis (ideal for local testing) | `false` |
 | `TMDB_API_READ_ACCESS_TOKEN` | TMDB API Read Access Token (Bearer token for upstream calls) | `""` |
+| `WORKER_METRICS_PORT` | TCP port where the worker serves Prometheus metrics; unset disables worker instrumentation | unset (disabled) |
 
 ---
 
@@ -80,6 +81,57 @@ docker-compose logs -f
 To shut down the services:
 ```bash
 docker-compose down
+```
+
+---
+
+## Metrics
+
+The API serves Prometheus metrics at `GET /metrics`: public, not listed in the OpenAPI schema, and
+excluded from its own instrumentation, so a scrape never shows up in `http_requests_total`. The worker
+serves its own metrics on `WORKER_METRICS_PORT`, because `prometheus_client` is per process and a
+counter written by the worker is invisible to the API.
+
+Set `WORKER_METRICS_PORT` to enable the worker listener and its recording. Without it the worker runs
+with instrumentation off and opens no socket.
+
+### API metrics (`api:8000`)
+
+| Metric | Type | Labels | Meaning |
+| --- | --- | --- | --- |
+| `http_requests_total` | counter | `handler`, `method`, `status` | Requests per route template, status grouped as `2xx`, `3xx`, `4xx`, `5xx` |
+| `http_request_duration_seconds` | histogram | `handler`, `method` | Request latency, low-resolution buckets |
+| `http_request_duration_highr_seconds` | histogram | - | Request latency, high-resolution buckets |
+| `http_request_size_bytes` | summary | `handler` | Incoming request body size |
+| `http_response_size_bytes` | summary | `handler` | Outgoing response body size |
+| `cache_requests_total` | counter | `resource_type`, `result` | Cache lookups; `result` is `hit`, `miss` or `not_found` (a cached 404) |
+| `queue_tasks_enqueued_total` | counter | `queue` | Tasks the API pushed to a worker queue |
+| `queue_wait_seconds` | histogram | `queue` | Seconds a request waited for its resource to become ready |
+| `queue_wait_timeouts_total` | counter | `queue` | Waits that ended in a `504` |
+| `queue_depth` | gauge | `queue` | Tasks pending in the queue, refreshed every 30 seconds |
+
+`resource_type` is `movie`, `tvshow` or `search`. `queue` is the Redis list name: `tasks:movies`,
+`tasks:tvshows` or `tasks:search`.
+
+### Worker metrics (`worker:9101`)
+
+| Metric | Type | Labels | Meaning |
+| --- | --- | --- | --- |
+| `upstream_requests_total` | counter | `operation`, `outcome` | Upstream calls; `outcome` is `success`, `not_found` or `error` |
+| `upstream_request_duration_seconds` | histogram | `operation` | Upstream call latency |
+
+`operation` is `tmdb_movie`, `imdb_movie`, `tmdb_tvshow`, `imdb_tvshow` or `tmdb_search`.
+
+### Scraping both targets
+
+```yaml
+scrape_configs:
+  - job_name: it-mdb-api
+    static_configs:
+      - targets: ["api:8000"]
+  - job_name: it-mdb-worker
+    static_configs:
+      - targets: ["worker:9101"]
 ```
 
 ---

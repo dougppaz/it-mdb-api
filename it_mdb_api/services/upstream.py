@@ -1,4 +1,6 @@
 import asyncio
+import functools
+import time
 
 import httpx
 
@@ -7,7 +9,33 @@ from definitions.parsers.imdb_tvshow import parse as parse_imdb_tvshow
 from definitions.parsers.tmdb_movie import parse as parse_tmdb_movie
 from definitions.parsers.tmdb_search import parse as parse_tmdb_search
 from definitions.parsers.tmdb_tvshow import parse as parse_tmdb_tvshow
+from it_mdb_api.metrics import record_upstream_call
 from it_mdb_api.settings import settings
+
+
+def _instrument(operation):
+    """Record the outcome and duration of an upstream call without changing what it raises."""
+
+    def decorator(func):
+        @functools.wraps(func)
+        async def wrapper(*args, **kwargs):
+            started = time.perf_counter()
+            try:
+                result = await func(*args, **kwargs)
+            except LookupError:
+                record_upstream_call(
+                    operation, "not_found", time.perf_counter() - started
+                )
+                raise
+            except Exception:
+                record_upstream_call(operation, "error", time.perf_counter() - started)
+                raise
+            record_upstream_call(operation, "success", time.perf_counter() - started)
+            return result
+
+        return wrapper
+
+    return decorator
 
 
 class UpstreamClient:
@@ -19,6 +47,7 @@ class UpstreamClient:
             return self._client
         return httpx.AsyncClient(timeout=10.0)
 
+    @_instrument("tmdb_movie")
     async def fetch_tmdb_movie(self, tmdb_id: int, language: str = "en-US") -> dict:
         movie_url = f"https://api.themoviedb.org/3/movie/{tmdb_id}"
         ext_url = f"https://api.themoviedb.org/3/movie/{tmdb_id}/external_ids"
@@ -57,6 +86,7 @@ class UpstreamClient:
 
         return parse_tmdb_movie({"movie": raw_movie_data, "external_ids": raw_ext_data})
 
+    @_instrument("imdb_movie")
     async def fetch_imdb_movie(self, imdb_id: str, language: str = "en") -> dict:
         url = f"https://api.themoviedb.org/3/find/{imdb_id}"
         headers = {
@@ -84,6 +114,7 @@ class UpstreamClient:
 
         return parse_imdb_movie({"find": raw_data, "imdb_id": imdb_id})
 
+    @_instrument("tmdb_tvshow")
     async def fetch_tmdb_tvshow(self, tmdb_id: int, language: str = "en-US") -> dict:
         tv_url = f"https://api.themoviedb.org/3/tv/{tmdb_id}"
         ext_url = f"https://api.themoviedb.org/3/tv/{tmdb_id}/external_ids"
@@ -121,6 +152,7 @@ class UpstreamClient:
 
         return parse_tmdb_tvshow({"tv": raw_tv_data, "external_ids": raw_ext_data})
 
+    @_instrument("imdb_tvshow")
     async def fetch_imdb_tvshow(self, imdb_id: str, language: str = "en") -> dict:
         url = f"https://api.themoviedb.org/3/find/{imdb_id}"
         headers = {
@@ -148,6 +180,7 @@ class UpstreamClient:
 
         return parse_imdb_tvshow({"find": raw_data, "imdb_id": imdb_id})
 
+    @_instrument("tmdb_search")
     async def fetch_tmdb_search(self, q: str, language: str = "en-US") -> list:
         search_url = "https://api.themoviedb.org/3/search/multi"
         headers = {

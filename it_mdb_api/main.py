@@ -32,7 +32,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(
     title="it-mdb-api",
     description="A cached, multi-language REST API for retrieving movie and TV show titles from IMDb and TMDB",
-    version="0.2.0",
+    version="0.3.0",
     lifespan=lifespan,
 )
 

@@ -122,18 +122,6 @@ with instrumentation off and opens no socket.
 
 `operation` is `tmdb_movie`, `imdb_movie`, `tmdb_tvshow`, `imdb_tvshow` or `tmdb_search`.
 
-### Scraping both targets
-
-```yaml
-scrape_configs:
-  - job_name: it-mdb-api
-    static_configs:
-      - targets: ["api:8000"]
-  - job_name: it-mdb-worker
-    static_configs:
-      - targets: ["worker:9101"]
-```
-
 ---
 
 ## How to Test

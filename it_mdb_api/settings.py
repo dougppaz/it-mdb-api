@@ -17,6 +17,11 @@ class RedisSettings(BaseSettings):
     use_fake_redis: bool = False
 
 
+class MetricsSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    worker_metrics_port: int | None = None
+
+
 class TmdbSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
     tmdb_api_read_access_token: str = ""
@@ -25,6 +30,7 @@ class TmdbSettings(BaseSettings):
 class Settings(BaseSettings):
     app: AppSettings = AppSettings()
     redis: RedisSettings = RedisSettings()
+    metrics: MetricsSettings = MetricsSettings()
     tmdb: TmdbSettings = TmdbSettings()
 
 

@@ -1,6 +1,13 @@
+import time
+
 from fastapi import APIRouter, HTTPException, Query
 
-from it_mdb_api.metrics import record_cache_lookup
+from it_mdb_api.metrics import (
+    observe_queue_wait,
+    record_cache_lookup,
+    record_task_enqueued,
+    record_wait_timeout,
+)
 from it_mdb_api.schemas import MovieV1, SearchItemV1, TVShowV1
 from it_mdb_api.services.cache import CacheService
 from it_mdb_api.services.queue import QueueService
@@ -33,6 +40,19 @@ async def _lookup_cached(cache_service, resource_key):
     else:
         record_cache_lookup(resource_type, "hit")
     return _handle_cached_data(cached_data)
+
+
+async def _enqueue(queue_service, queue_name, task_payload):
+    await queue_service.enqueue_task(queue_name, task_payload)
+    record_task_enqueued(queue_name)
+
+
+async def _wait_ready(queue_service, queue_name, resource_key, timeout):
+    started = time.perf_counter()
+    try:
+        return await queue_service.wait_for_readiness(resource_key, timeout=timeout)
+    finally:
+        observe_queue_wait(queue_name, time.perf_counter() - started)
 
 
 @router.get(
@@ -73,10 +93,11 @@ async def get_imdb_movie(
             resource_key, ttl=max(timeout * 2, 60)
         )
         if is_new:
-            await queue_service.enqueue_task(queue_name, task_payload)
+            await _enqueue(queue_service, queue_name, task_payload)
 
-        notified = await queue_service.wait_for_readiness(resource_key, timeout=timeout)
+        notified = await _wait_ready(queue_service, queue_name, resource_key, timeout)
         if not notified:
+            record_wait_timeout(queue_name)
             res = await _lookup_cached(cache_service, resource_key)
             if res is not None:
                 return res
@@ -89,6 +110,7 @@ async def get_imdb_movie(
         raise HTTPException(status_code=504, detail="Gateway Timeout")
 
     except TimeoutError:
+        record_wait_timeout(queue_name)
         raise HTTPException(status_code=504, detail="Gateway Timeout")
 
 
@@ -130,10 +152,11 @@ async def get_tmdb_movie(
             resource_key, ttl=max(timeout * 2, 60)
         )
         if is_new:
-            await queue_service.enqueue_task(queue_name, task_payload)
+            await _enqueue(queue_service, queue_name, task_payload)
 
-        notified = await queue_service.wait_for_readiness(resource_key, timeout=timeout)
+        notified = await _wait_ready(queue_service, queue_name, resource_key, timeout)
         if not notified:
+            record_wait_timeout(queue_name)
             res = await _lookup_cached(cache_service, resource_key)
             if res is not None:
                 return res
@@ -146,6 +169,7 @@ async def get_tmdb_movie(
         raise HTTPException(status_code=504, detail="Gateway Timeout")
 
     except TimeoutError:
+        record_wait_timeout(queue_name)
         raise HTTPException(status_code=504, detail="Gateway Timeout")
 
 
@@ -186,10 +210,11 @@ async def get_imdb_tvshow(
             resource_key, ttl=max(timeout * 2, 60)
         )
         if is_new:
-            await queue_service.enqueue_task(queue_name, task_payload)
+            await _enqueue(queue_service, queue_name, task_payload)
 
-        notified = await queue_service.wait_for_readiness(resource_key, timeout=timeout)
+        notified = await _wait_ready(queue_service, queue_name, resource_key, timeout)
         if not notified:
+            record_wait_timeout(queue_name)
             res = await _lookup_cached(cache_service, resource_key)
             if res is not None:
                 return res
@@ -202,6 +227,7 @@ async def get_imdb_tvshow(
         raise HTTPException(status_code=504, detail="Gateway Timeout")
 
     except TimeoutError:
+        record_wait_timeout(queue_name)
         raise HTTPException(status_code=504, detail="Gateway Timeout")
 
 
@@ -242,10 +268,11 @@ async def get_tmdb_tvshow(
             resource_key, ttl=max(timeout * 2, 60)
         )
         if is_new:
-            await queue_service.enqueue_task(queue_name, task_payload)
+            await _enqueue(queue_service, queue_name, task_payload)
 
-        notified = await queue_service.wait_for_readiness(resource_key, timeout=timeout)
+        notified = await _wait_ready(queue_service, queue_name, resource_key, timeout)
         if not notified:
+            record_wait_timeout(queue_name)
             res = await _lookup_cached(cache_service, resource_key)
             if res is not None:
                 return res
@@ -258,6 +285,7 @@ async def get_tmdb_tvshow(
         raise HTTPException(status_code=504, detail="Gateway Timeout")
 
     except TimeoutError:
+        record_wait_timeout(queue_name)
         raise HTTPException(status_code=504, detail="Gateway Timeout")
 
 
@@ -300,10 +328,11 @@ async def search_endpoint(
             resource_key, ttl=max(timeout * 2, 60)
         )
         if is_new:
-            await queue_service.enqueue_task(queue_name, task_payload)
+            await _enqueue(queue_service, queue_name, task_payload)
 
-        notified = await queue_service.wait_for_readiness(resource_key, timeout=timeout)
+        notified = await _wait_ready(queue_service, queue_name, resource_key, timeout)
         if not notified:
+            record_wait_timeout(queue_name)
             res = await _lookup_cached(cache_service, resource_key)
             if res is not None:
                 return res
@@ -316,4 +345,5 @@ async def search_endpoint(
         raise HTTPException(status_code=504, detail="Gateway Timeout")
 
     except TimeoutError:
+        record_wait_timeout(queue_name)
         raise HTTPException(status_code=504, detail="Gateway Timeout")

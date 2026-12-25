@@ -7,6 +7,7 @@ from prometheus_client import REGISTRY
 import it_mdb_api.services.cache as cache_module
 from it_mdb_api.main import app
 from it_mdb_api.services.cache import CacheService
+from it_mdb_api.services.queue import QueueService
 
 
 @pytest.fixture(autouse=True)
@@ -110,3 +111,65 @@ async def test_cache_hit_records_each_resource_type(
         sample("cache_requests_total", resource_type=resource_type, result="hit")
         == before + 1
     )
+
+
+@pytest.mark.asyncio
+async def test_enqueue_increments_queue_tasks_counter():
+    before = sample("queue_tasks_enqueued_total", queue="tasks:movies")
+
+    response = await get("/v1/movies/550?timeout=1")
+
+    assert response.status_code == 504
+    assert sample("queue_tasks_enqueued_total", queue="tasks:movies") == before + 1
+
+
+@pytest.mark.parametrize(
+    "path,queue",
+    [
+        ("/v1/tvshows/1396?timeout=1", "tasks:tvshows"),
+        ("/v1/search?q=matrix&timeout=1", "tasks:search"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_enqueue_uses_the_endpoint_queue_name(path, queue):
+    before = sample("queue_tasks_enqueued_total", queue=queue)
+
+    response = await get(path)
+
+    assert response.status_code == 504
+    assert sample("queue_tasks_enqueued_total", queue=queue) == before + 1
+
+
+@pytest.mark.asyncio
+async def test_wait_observes_queue_wait_duration():
+    before = sample("queue_wait_seconds_count", queue="tasks:movies")
+
+    response = await get("/v1/movies/550?timeout=1")
+
+    assert response.status_code == 504
+    assert sample("queue_wait_seconds_count", queue="tasks:movies") == before + 1
+
+
+@pytest.mark.asyncio
+async def test_wait_timeout_increments_counter_and_returns_504():
+    before = sample("queue_wait_timeouts_total", queue="tasks:movies")
+
+    response = await get("/v1/movies/550?timeout=1")
+
+    assert response.status_code == 504
+    assert response.json() == {"detail": "Gateway Timeout"}
+    assert sample("queue_wait_timeouts_total", queue="tasks:movies") == before + 1
+
+
+@pytest.mark.asyncio
+async def test_held_dedup_lock_skips_enqueue_but_still_observes_wait():
+    queue = QueueService()
+    await queue.acquire_dedup_lock("movie:tmdb:550:en-US", ttl=60)
+    before_enqueued = sample("queue_tasks_enqueued_total", queue="tasks:movies")
+    before_wait = sample("queue_wait_seconds_count", queue="tasks:movies")
+
+    response = await get("/v1/movies/550?timeout=1")
+
+    assert response.status_code == 504
+    assert sample("queue_tasks_enqueued_total", queue="tasks:movies") == before_enqueued
+    assert sample("queue_wait_seconds_count", queue="tasks:movies") == before_wait + 1

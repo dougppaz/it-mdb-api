@@ -1,4 +1,5 @@
 from fastapi import FastAPI
+from prometheus_fastapi_instrumentator import Instrumentator
 
 from it_mdb_api.api.v1.endpoints import router as v1_router
 
@@ -9,6 +10,9 @@ app = FastAPI(
 )
 
 app.include_router(v1_router)
+
+instrumentator = Instrumentator(excluded_handlers=["/metrics"]).instrument(app)
+instrumentator.expose(app, include_in_schema=False)
 
 
 @app.get("/health")

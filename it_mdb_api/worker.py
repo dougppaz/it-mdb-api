@@ -12,7 +12,7 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("it-mdb-worker")
 
 
-def start_metrics_from_settings():
+def start_metrics_from_settings() -> int | None:
     """Start the worker metrics listener when a port is configured, else stay silent."""
     port = settings.metrics.worker_metrics_port
     if port is None:

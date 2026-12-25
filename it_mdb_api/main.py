@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 import logging
+from collections.abc import AsyncIterator
 
 from fastapi import FastAPI
 from prometheus_fastapi_instrumentator import Instrumentator
@@ -11,14 +12,14 @@ from it_mdb_api.metrics import QUEUE_DEPTH_REFRESH_SECONDS, refresh_queue_depth
 logger = logging.getLogger(__name__)
 
 
-async def _refresh_queue_depth_forever():
+async def _refresh_queue_depth_forever() -> None:
     while True:
         await refresh_queue_depth()
         await asyncio.sleep(QUEUE_DEPTH_REFRESH_SECONDS)
 
 
 @contextlib.asynccontextmanager
-async def lifespan(app):
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     refresh_task = asyncio.create_task(_refresh_queue_depth_forever())
     try:
         yield

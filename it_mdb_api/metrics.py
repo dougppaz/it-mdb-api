@@ -4,10 +4,17 @@ Recording is best-effort: a failure inside a helper is logged and swallowed, so
 instrumentation never changes an HTTP response or a worker task outcome.
 """
 
+from __future__ import annotations
+
 import logging
+from collections.abc import Iterator
 from contextlib import contextmanager
+from typing import TYPE_CHECKING
 
 from prometheus_client import Counter, Gauge, Histogram, start_http_server
+
+if TYPE_CHECKING:
+    from redis.asyncio import Redis
 
 logger = logging.getLogger(__name__)
 
@@ -63,34 +70,34 @@ _worker_metrics_enabled = False
 
 
 @contextmanager
-def _recording(what):
+def _recording(what: str) -> Iterator[None]:
     try:
         yield
     except Exception:  # metrics must never break the caller
         logger.warning("Could not record %s metric", what, exc_info=True)
 
 
-def record_cache_lookup(resource_type, result):
+def record_cache_lookup(resource_type: str, result: str) -> None:
     with _recording("cache lookup"):
         cache_requests_total.labels(resource_type=resource_type, result=result).inc()
 
 
-def record_task_enqueued(queue):
+def record_task_enqueued(queue: str) -> None:
     with _recording("queue enqueue"):
         queue_tasks_enqueued_total.labels(queue=queue).inc()
 
 
-def observe_queue_wait(queue, seconds):
+def observe_queue_wait(queue: str, seconds: float) -> None:
     with _recording("queue wait"):
         queue_wait_seconds.labels(queue=queue).observe(seconds)
 
 
-def record_wait_timeout(queue):
+def record_wait_timeout(queue: str) -> None:
     with _recording("queue wait timeout"):
         queue_wait_timeouts_total.labels(queue=queue).inc()
 
 
-async def refresh_queue_depth(client=None):
+async def refresh_queue_depth(client: Redis | None = None) -> None:
     """Set queue_depth from each queue's list length, keeping the last value on error."""
     from it_mdb_api.services.queue import get_queue_redis_client
 
@@ -108,16 +115,16 @@ async def refresh_queue_depth(client=None):
             await client.aclose()
 
 
-def enable_worker_metrics(port):
+def enable_worker_metrics(port: int | None) -> None:
     global _worker_metrics_enabled
     _worker_metrics_enabled = port is not None
 
 
-def worker_metrics_enabled():
+def worker_metrics_enabled() -> bool:
     return _worker_metrics_enabled
 
 
-def record_upstream_call(operation, outcome, seconds):
+def record_upstream_call(operation: str, outcome: str, seconds: float) -> None:
     if not _worker_metrics_enabled:
         return
     with _recording("upstream call"):
@@ -125,7 +132,7 @@ def record_upstream_call(operation, outcome, seconds):
         upstream_request_duration_seconds.labels(operation=operation).observe(seconds)
 
 
-def start_worker_metrics_server(port):
+def start_worker_metrics_server(port: int) -> int | None:
     """Start the exposition server, returning the bound port or None when it cannot bind."""
     try:
         server, _thread = start_http_server(port)

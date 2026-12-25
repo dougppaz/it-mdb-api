@@ -1,6 +1,8 @@
 import asyncio
 import functools
 import time
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 import httpx
 
@@ -13,12 +15,16 @@ from it_mdb_api.metrics import record_upstream_call
 from it_mdb_api.settings import settings
 
 
-def _instrument(operation):
+def _instrument(
+    operation: str,
+) -> Callable[[Callable[..., Awaitable[Any]]], Callable[..., Awaitable[Any]]]:
     """Record the outcome and duration of an upstream call without changing what it raises."""
 
-    def decorator(func):
+    def decorator(
+        func: Callable[..., Awaitable[Any]],
+    ) -> Callable[..., Awaitable[Any]]:
         @functools.wraps(func)
-        async def wrapper(*args, **kwargs):
+        async def wrapper(*args: Any, **kwargs: Any) -> Any:
             started = time.perf_counter()
             try:
                 result = await func(*args, **kwargs)

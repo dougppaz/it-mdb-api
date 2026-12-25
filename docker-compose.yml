@@ -21,6 +21,8 @@ services:
   worker:
     build: .
     command: ["python", "-m", "it_mdb_api.worker"]
+    ports:
+      - "9101:9101"
     env_file: .docker.env
     depends_on:
       redis:
